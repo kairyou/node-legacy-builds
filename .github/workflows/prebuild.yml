@@ -142,7 +142,7 @@ jobs:
             echo
             echo "| File | Size |"
             echo "|---|---|"
-            (cd prebuild && find . -type f ! -name SHA256SUMS -printf '%P %s\n' | sort | awk '{printf "| `%s` | %.1f MB |\n", $1, $2 / 1048576}')
+            (cd prebuild && find . -type f ! -name SHA256SUMS -printf '%P %s\n' | sort | awk '{printf($2 < 1048576 ? "| `%s` | %.0f KB |\n" : "| `%s` | %.1f MB |\n", $1, $2 < 1048576 ? $2 / 1024 : $2 / 1048576)}')
           } > notes.md
           cat notes.md
           gh release create "prebuild-$GITHUB_RUN_NUMBER" prebuild.zip prebuild/SHA256SUMS \
