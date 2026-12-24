@@ -75,7 +75,7 @@ jobs:
           ${{ matrix.build_image }} bash /repo/scripts/native/build.sh ${{ matrix.arch }}
 
       - name: 检查 glibc 要求
-        run: bash scripts/native/check-glibc.sh ${{ matrix.glibc }} $(find work/dist work/modules/*/node_modules -name '*.node' -path '*/Release/*' -o -path 'work/dist/*' -name node)
+        run: bash scripts/native/check-glibc.sh ${{ matrix.glibc }} $(find work/dist work/modules -type f \( -name node -o -path '*/build/Release/*.node' \) ! -path '*/obj.target/*')
 
       - name: 在旧系统里实跑
         run: docker run --rm -v "$PWD:/repo" ${{ matrix.test_image }} bash /repo/scripts/native/test.sh
