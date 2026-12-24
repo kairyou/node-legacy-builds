@@ -1,6 +1,6 @@
 # node-win7
 
-编译能在 Windows 7 SP1 x64 上运行的 Node 24, 只出一个 `node.exe`. 非 Node.js 官方版本.
+编译能在 Windows 7 SP1 x64 上运行的 Node 24, 只出一个 `node.exe`; 另外编译兼容 Ubuntu 18 / 麒麟 V10 的 Linux 原生模块. 都不是官方版本.
 
 ## 使用
 
@@ -24,3 +24,17 @@ node.exe smoke.mjs
 | `src/node_main.cc` | 最低系统版本改为 Windows 7 SP1 |
 
 升级 Node 时补丁打不上会直接失败, 按新源码改补丁即可.
+
+## Linux 原生模块
+
+官方预编译包要求 glibc 2.29 以上, 在 Ubuntu 18 (2.27) 和麒麟 V10 (2.28) 上加载不了. 在 Actions 里手动运行 `prebuild`, 产物 `prebuild` 是一个目录, 解开就能放到文件服务器上:
+
+```
+better-sqlite3/node-v137/<linux-x64 | linux-arm64>/better_sqlite3.node       Node 24
+better-sqlite3/electron-v110/<linux-x64 | linux-arm64>/better_sqlite3.node   Electron 22
+node-pty-prebuilt-multiarch/v0.11.14/*.tar.gz                                Electron 22
+node/v<版本>/<win32-x64/node.exe | linux-x64/node | linux-arm64/node>
+SHA256SUMS
+```
+
+x64 兼容到 glibc 2.27, arm64 兼容到 2.28, 超过会直接失败. 编完在 Ubuntu 18 (x64) 和 AlmaLinux 8 (arm64) 容器里用真正的 Node 和 Electron 实跑.
