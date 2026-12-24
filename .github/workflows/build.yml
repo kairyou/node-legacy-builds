@@ -9,18 +9,20 @@ on:
         required: true
 
 permissions:
-  contents: write
+  contents: read
+
+env:
+  NODE_VERSION: ${{ inputs.version }}
+  PYTHONUTF8: "1"
+
+defaults:
+  run:
+    shell: pwsh
 
 jobs:
   build:
     runs-on: windows-2022
     timeout-minutes: 180
-    env:
-      NODE_VERSION: ${{ inputs.version }}
-      PYTHONUTF8: "1"
-    defaults:
-      run:
-        shell: pwsh
     steps:
       - uses: actions/checkout@v5
         with:
@@ -57,33 +59,75 @@ jobs:
       - name: 整理产物
         run: |
           New-Item -ItemType Directory dist | Out-Null
-          Copy-Item node-src/out/Release/node.exe, node-src/LICENSE, scripts/smoke.mjs dist
+          Copy-Item node-src/out/Release/node.exe, node-src/LICENSE dist
           $hash = (Get-FileHash dist/node.exe -Algorithm SHA256).Hash.ToLower()
-          "$hash  node.exe" | Set-Content dist/SHASUMS256.txt -Encoding ascii
+          "$hash  node.exe`n" | Set-Content dist/SHASUMS256.txt -Encoding ascii -NoNewline
 
-      # 先上传再检查, 检查失败时也能拿到文件排查
       - uses: actions/upload-artifact@v6
         with:
           name: node-v${{ inputs.version }}-win7-x64
           path: dist
           if-no-files-found: error
 
+  # 和编译分开, 检查失败时可以只重跑这一步
+  check:
+    needs: build
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: actions/checkout@v5
+        with:
+          repository: nodejs/node
+          ref: v${{ inputs.version }}
+          path: node-src
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v6
+        with:
+          name: node-v${{ inputs.version }}-win7-x64
+          path: node-src/out/Release
+
       - name: 检查 Win7 缺的函数
-        run: dist/node.exe scripts/check-imports.mjs dist/node.exe
+        run: node-src/out/Release/node.exe scripts/check-imports.mjs node-src/out/Release/node.exe
 
       - name: 冒烟
-        run: dist/node.exe scripts/smoke.mjs
+        run: node-src/out/Release/node.exe scripts/smoke.mjs
 
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      # 跳过的那项会逐个试机器上的 bash, 编译机的 WSL 没装系统, 官方 Node 也过不了
       - name: 跑 Node 自带的相关测试
         working-directory: node-src
-        run: python tools/test.py -J --mode=release --flaky-tests=dontcare "parallel/test-os*" "parallel/test-process-*" "parallel/test-timers*" "parallel/test-child-process-*"
+        run: >
+          python tools/test.py -J --mode=release --flaky-tests=dontcare
+          --skip-tests=test-child-process-exec-any-shells-windows
+          "parallel/test-os*" "parallel/test-process-*" "parallel/test-timers*" "parallel/test-child-process-*"
+
+  publish:
+    needs: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v6
+        with:
+          name: node-v${{ inputs.version }}-win7-x64
+          path: dist
 
       - name: 发布
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "v$env:NODE_VERSION-win7.$env:GITHUB_RUN_NUMBER" dist/node.exe dist/LICENSE dist/SHASUMS256.txt `
-            --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA `
-            --title "Node v$env:NODE_VERSION for Windows 7 SP1 x64" `
-            --notes "Unofficial build of Node.js v$env:NODE_VERSION with patches/win7.patch applied. Not affiliated with the Node.js project."
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          (cd dist && sha256sum -c SHASUMS256.txt)
+          gh release create "v$NODE_VERSION-win7.$GITHUB_RUN_NUMBER" dist/node.exe dist/LICENSE dist/SHASUMS256.txt \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Node v$NODE_VERSION for Windows 7 SP1 x64" \
+            --notes "Unofficial build of Node.js v$NODE_VERSION with patches/win7.patch applied. Not affiliated with the Node.js project."
