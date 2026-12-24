@@ -1,0 +1,105 @@
+diff --git a/deps/uv/src/win/util.c b/deps/uv/src/win/util.c
+index fec07b2..18478d3 100644
+--- a/deps/uv/src/win/util.c
++++ b/deps/uv/src/win/util.c
+@@ -426,6 +426,8 @@ int uv_get_process_title(char* buffer, size_t size) {
+ 
+ /* https://github.com/libuv/libuv/issues/1674 */
+ int uv_clock_gettime(uv_clock_id clock_id, uv_timespec64_t* ts) {
++  typedef VOID (WINAPI *uv__get_system_time_t)(LPFILETIME);
++  uv__get_system_time_t get_system_time;
+   FILETIME ft;
+   int64_t t;
+ 
+@@ -440,7 +442,13 @@ int uv_clock_gettime(uv_clock_id clock_id, uv_timespec64_t* ts) {
+       ts->tv_nsec = t % 1000000000;
+       return 0;
+     case UV_CLOCK_REALTIME:
+-      GetSystemTimePreciseAsFileTime(&ft);
++      /* GetSystemTimePreciseAsFileTime() does not exist on Windows 7. */
++      get_system_time = (uv__get_system_time_t) GetProcAddress(
++          GetModuleHandleW(L"kernel32.dll"),
++          "GetSystemTimePreciseAsFileTime");
++      if (get_system_time == NULL)
++        get_system_time = GetSystemTimeAsFileTime;
++      get_system_time(&ft);
+       /* In 100-nanosecond increments from 1601-01-01 UTC because why not? */
+       t = (int64_t) ft.dwHighDateTime << 32 | ft.dwLowDateTime;
+       /* Convert to UNIX epoch, 1970-01-01. Still in 100 ns increments. */
+@@ -1403,16 +1411,19 @@ int uv_os_unsetenv(const char* name) {
+ 
+ int uv_os_gethostname(char* buffer, size_t* size) {
+   WCHAR buf[UV_MAXHOSTNAMESIZE];
++  DWORD len;
+ 
+   if (buffer == NULL || size == NULL || *size == 0)
+     return UV_EINVAL;
+ 
+   uv__once_init(); /* Initialize winsock */
+ 
+-  if (pGetHostNameW == NULL)
+-    return UV_ENOSYS;
+-
+-  if (pGetHostNameW(buf, UV_MAXHOSTNAMESIZE) != 0)
++  if (pGetHostNameW == NULL) {
++    /* GetHostNameW() does not exist on Windows 7. */
++    len = UV_MAXHOSTNAMESIZE;
++    if (!GetComputerNameExW(ComputerNameDnsHostname, buf, &len))
++      return uv_translate_sys_error(GetLastError());
++  } else if (pGetHostNameW(buf, UV_MAXHOSTNAMESIZE) != 0)
+     return uv_translate_sys_error(WSAGetLastError());
+ 
+   return uv__copy_utf16_to_utf8(buf, -1, buffer, size);
+diff --git a/deps/v8/src/base/platform/platform-win32.cc b/deps/v8/src/base/platform/platform-win32.cc
+index 5951b08..85ab32e 100644
+--- a/deps/v8/src/base/platform/platform-win32.cc
++++ b/deps/v8/src/base/platform/platform-win32.cc
+@@ -1215,6 +1215,10 @@ void PreciseSleepTimer::TryInit() {
+       CreateWaitableTimerExW(NULL,  // Cannot be inherited by child processes
+                              NULL,  // Cannot be looked up by name
+                              flags, desired_access);
++  // Older Windows versions reject the flag, use a normal timer there.
++  if (timer_ == NULL && GetLastError() == ERROR_INVALID_PARAMETER) {
++    timer_ = CreateWaitableTimerExW(NULL, NULL, 0, desired_access);
++  }
+ }
+ 
+ void PreciseSleepTimer::Sleep(TimeDelta interval) const {
+diff --git a/deps/v8/src/libplatform/etw/etw-provider-win.h b/deps/v8/src/libplatform/etw/etw-provider-win.h
+index 651c943..c49cf95 100644
+--- a/deps/v8/src/libplatform/etw/etw-provider-win.h
++++ b/deps/v8/src/libplatform/etw/etw-provider-win.h
+@@ -10,6 +10,8 @@
+ #ifndef VOID
+ #define VOID void
+ #endif
++// Look up EventSetInformation at runtime, a plain Windows 7 SP1 lacks it.
++#define TLG_HAVE_EVENT_SET_INFORMATION 2
+ #include <TraceLoggingProvider.h>
+ #include <evntprov.h>
+ #include <evntrace.h>  // defines TRACE_LEVEL_* and EVENT_TRACE_TYPE_*
+diff --git a/src/node_main.cc b/src/node_main.cc
+index 3295121..a0704ca 100644
+--- a/src/node_main.cc
++++ b/src/node_main.cc
+@@ -32,16 +32,15 @@
+ #define SKIP_CHECK_STRLEN (sizeof(SKIP_CHECK_VALUE) - 1)
+ 
+ int wmain(int argc, wchar_t* wargv[]) {
+-  // Windows Server 2012 (not R2) is supported until 10/10/2023, so we allow it
+-  // to run in the experimental support tier.
++  // Unofficial build with Windows 7 SP1 support.
+   char buf[SKIP_CHECK_STRLEN + 1];
+-  if (!IsWindows10OrGreater() &&
++  if (!IsWindows7SP1OrGreater() &&
+       (GetEnvironmentVariableA(SKIP_CHECK_VAR, buf, sizeof(buf)) !=
+            SKIP_CHECK_STRLEN ||
+        strncmp(buf, SKIP_CHECK_VALUE, SKIP_CHECK_STRLEN) != 0)) {
+     fprintf(stderr,
+-            "Node.js is only supported on Windows 10, Windows "
+-            "Server 2016, or higher.\n"
++            "This Node.js build requires Windows 7 SP1, Windows "
++            "Server 2008 R2 SP1, or higher.\n"
+             "Setting the " SKIP_CHECK_VAR " environment variable "
+             "to 1 skips this\ncheck, but Node.js might not execute "
+             "correctly. Any issues encountered on\nunsupported "
