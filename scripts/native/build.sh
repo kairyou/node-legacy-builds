@@ -35,7 +35,8 @@ install -D build/Release/better_sqlite3.node "$DIST/better-sqlite3/electron-v110
 
 build @homebridge/node-pty-prebuilt-multiarch 0.11.14 electron
 mkdir -p "$DIST/node-pty-prebuilt-multiarch/v0.11.14"
-tar -czf "$DIST/node-pty-prebuilt-multiarch/v0.11.14/node-pty-prebuilt-multiarch-v0.11.14-electron-v110-linux-$ARCH.tar.gz" build/Release/pty.node
+tar --mtime=@0 --owner=0 --group=0 -c build/Release/pty.node | gzip -n \
+  > "$DIST/node-pty-prebuilt-multiarch/v0.11.14/node-pty-prebuilt-multiarch-v0.11.14-electron-v110-linux-$ARCH.tar.gz"
 
 install -D "$WORK/node/bin/node" "$DIST/node/v$NODE_VERSION/linux-$ARCH/node"
 chmod -R a+rwX "$WORK"

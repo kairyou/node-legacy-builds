@@ -116,3 +116,36 @@ jobs:
           name: prebuild
           path: prebuild
           if-no-files-found: error
+
+  publish:
+    needs: pack
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v6
+        with:
+          name: prebuild
+          path: prebuild
+
+      - name: 发布
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          (cd prebuild && sha256sum -c SHA256SUMS)
+          zip -qr prebuild.zip prebuild
+          {
+            echo "Unofficial builds for legacy systems: Windows 7 SP1 x64, Linux x64 (glibc 2.27+), Linux arm64 (glibc 2.28+)."
+            echo
+            echo "\`prebuild.zip\` contains:"
+            echo
+            echo "| File | Size |"
+            echo "|---|---|"
+            (cd prebuild && find . -type f ! -name SHA256SUMS -printf '%P %s\n' | sort | awk '{printf "| `%s` | %.1f MB |\n", $1, $2 / 1048576}')
+          } > notes.md
+          cat notes.md
+          gh release create "prebuild-$GITHUB_RUN_NUMBER" prebuild.zip prebuild/SHA256SUMS \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Prebuild $GITHUB_RUN_NUMBER: Node v$NODE_VERSION, Electron v$ELECTRON_VERSION native modules" \
+            --notes-file notes.md

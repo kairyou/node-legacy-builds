@@ -2,10 +2,23 @@
 
 给老系统用的 Node 24 和原生模块, 用 GitHub Actions 编译. 都不是官方版本.
 
-| workflow | 产出 | 支持的系统 |
-|---|---|---|
-| `build` | `node.exe`, 发布到 Releases | Windows 7 SP1 x64 |
-| `prebuild` | Linux 原生模块, 加上三个平台的 Node, 打成一个整包 | Ubuntu 18 (x64), 麒麟 V10 (x64 / arm64) |
+## 包列表
+
+都在 [Releases](../../releases) 下载. `prebuild-<序号>` 里的 `prebuild.zip` 是整包, 包含下面全部文件; `v<版本>-win7.<序号>` 只有 Win7 版的 `node.exe`.
+
+| 包 | 版本 | 平台 | 系统要求 | 来源 |
+|---|---|---|---|---|
+| Node | 24.24.0 | win32-x64 | Windows 7 SP1 | 本仓库打补丁编译 |
+| Node | 24.24.0 | linux-x64 | glibc 2.17 | 原样取自 [unofficial-builds](https://unofficial-builds.nodejs.org) 的 `linux-x64-glibc-217` |
+| Node | 24.24.0 | linux-arm64 | glibc 2.28 | 原样取自 [nodejs.org](https://nodejs.org) |
+| better-sqlite3, 给 Node 24 用 (`node-v137`) | 12.11.1 | linux-x64 | glibc 2.14 | 本仓库编译 |
+| better-sqlite3, 给 Node 24 用 (`node-v137`) | 12.11.1 | linux-arm64 | glibc 2.28 | 本仓库编译 |
+| better-sqlite3, 给 Electron 22 用 (`electron-v110`) | 9.6.0 | linux-x64 | glibc 2.14 | 本仓库编译 |
+| better-sqlite3, 给 Electron 22 用 (`electron-v110`) | 9.6.0 | linux-arm64 | glibc 2.28 | 本仓库编译, 官方没有 |
+| @homebridge/node-pty-prebuilt-multiarch, 给 Electron 22 用 (`electron-v110`) | 0.11.14 | linux-x64 | glibc 2.2.5 | 本仓库编译 |
+| @homebridge/node-pty-prebuilt-multiarch, 给 Electron 22 用 (`electron-v110`) | 0.11.14 | linux-arm64 | glibc 2.28 | 本仓库编译 |
+
+系统要求是最低版本, 更高版本的系统也能用. 参考: Ubuntu 18 是 glibc 2.27, 麒麟 V10 是 2.28. 原生模块的官方包最高要求 glibc 2.29.
 
 ## Win7 版 Node
 
@@ -30,16 +43,18 @@ node.exe smoke.mjs
 
 升级 Node 时补丁打不上会直接失败, 按新源码改补丁即可.
 
-## Linux 原生模块
+## 整包
 
-官方预编译包要求 glibc 2.29 以上, 在 Ubuntu 18 (2.27) 和麒麟 V10 (2.28) 上加载不了. 在 Actions 里手动运行 `prebuild`, 产物 `prebuild` 是一个目录, 解开就能放到文件服务器上:
+在 Actions 里手动运行 `prebuild`, 约 10 分钟, 编译 Linux 原生模块, 和三个平台的 Node 一起打成 `prebuild.zip` 发布到 Releases. 解开后的目录可以直接放到文件服务器上:
 
 ```
-better-sqlite3/node-v137/<linux-x64 | linux-arm64>/better_sqlite3.node       Node 24
-better-sqlite3/electron-v110/<linux-x64 | linux-arm64>/better_sqlite3.node   Electron 22
-node-pty-prebuilt-multiarch/v0.11.14/*.tar.gz                                Electron 22
-node/v<版本>/<win32-x64/node.exe | linux-x64/node | linux-arm64/node>
-SHA256SUMS
+prebuild/
+├── better-sqlite3/<node-v137 | electron-v110>/<linux-x64 | linux-arm64>/better_sqlite3.node
+├── node-pty-prebuilt-multiarch/v0.11.14/node-pty-prebuilt-multiarch-v0.11.14-electron-v110-<平台>.tar.gz
+├── node/v24.24.0/<win32-x64/node.exe | linux-x64/node | linux-arm64/node>
+└── SHA256SUMS
 ```
 
-x64 兼容到 glibc 2.27, arm64 兼容到 2.28, 超过会直接失败. 编完在 Ubuntu 18 (x64) 和 AlmaLinux 8 (arm64) 容器里用真正的 Node 和 Electron 实跑.
+x64 超过 glibc 2.27, arm64 超过 2.28 会直接失败. 编完在 Ubuntu 18 (x64) 和 AlmaLinux 8 (arm64) 容器里用真正的 Node 和 Electron 实跑, 通过才发布.
+
+加包或升级版本: 改 `scripts/native/build.sh`, 在 `scripts/native/test.cjs` 里加对应的测试, 再更新上面的列表.
